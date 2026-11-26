@@ -610,10 +610,41 @@ void interactionTests (bool snapshots)
         for (auto element : organic::halogenElements)
             example = substitute (example, element, 1);
         canvas->restoreMolecule (example.toValueTree());
+        apply (processor, example);
+        // 触发真实音符产生音频电平，验证分子呼吸与四卤素专属发光特效渲染。
+        processor.setRateAndBufferSizeDetails (48000.0, 256);
+        processor.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> liveBuf (2, 256);
+        juce::MidiBuffer liveMidi;
+        liveMidi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.85f), 0);
+        processor.processBlock (liveBuf, liveMidi);
+        liveMidi.clear();
+        for (int blk = 0; blk < 6; ++blk)
+            processor.processBlock (liveBuf, liveMidi);
+        require (processor.getOutputLevel() > 0.01f, "Output level did not respond to active note");
         editor->advanceAnimationForTesting (180);
+        require (canvas->getAudioPulse() > 0.01f, "Canvas audio pulse did not follow output level");
         saveSnapshot (*editor, juce::File::getCurrentWorkingDirectory().getChildFile ("Preview/Halogen-molecule.png"));
     }
-    std::cout << "PASS radial selection / cancellation / 50-200% scale / continuous placement / open-editor restore\n";
+    // 验证实时输出电平在空分子静音时归零。
+    {
+        OrganicChemistryAudioProcessor levelProc;
+        levelProc.setRateAndBufferSizeDetails (48000.0, 256);
+        levelProc.prepareToPlay (48000.0, 256);
+        apply (levelProc, substitute (methane(), Element::Fluorine, 1));
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.85f), 0);
+        levelProc.processBlock (buf, midi);
+        midi.clear();
+        for (int blk = 0; blk < 6; ++blk)
+            levelProc.processBlock (buf, midi);
+        require (levelProc.getOutputLevel() > 0.01f, "Active note failed to raise getOutputLevel()");
+        levelProc.setMoleculeEmpty (true);
+        levelProc.processBlock (buf, midi);
+        require (levelProc.getOutputLevel() == 0.0f, "Empty molecule did not clear getOutputLevel()");
+    }
+    std::cout << "PASS radial selection / cancellation / 50-200% scale / continuous placement / open-editor restore / audio breathing & halogen auras\n";
 }
 
 void publicationStressTest()
@@ -722,6 +753,59 @@ void instrumentTests (bool exportAudio)
     }
     std::cout << "PASS end-to-end Bell substitutions and bounded output\n";
 }
+
+void allPresetsAndRatesStressTest()
+{
+    const auto& presets = organic::moleculePresets();
+    require (presets.size() >= 41, "Expected all factory presets to remain available");
+    for (size_t i = 0; i < presets.size(); ++i)
+    {
+        OrganicChemistryAudioProcessor proc;
+        Molecule mol;
+        require (mol.fromValueTree (organic::presetValueTree ((int) i)), "Factory preset failed to load");
+        apply (proc, mol);
+        proc.setRateAndBufferSizeDetails (48000.0, 256);
+        proc.prepareToPlay (48000.0, 256);
+        juce::AudioBuffer<float> buf (2, 256);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        double energy = 0.0;
+        for (int blk = 0; blk < 16; ++blk)
+        {
+            if (blk > 0) midi.clear();
+            proc.processBlock (buf, midi);
+            for (int ch = 0; ch < 2; ++ch)
+                for (int s = 0; s < 256; ++s)
+                {
+                    const float v = buf.getSample (ch, s);
+                    require (std::isfinite (v) && std::abs (v) <= 1.0f, "Preset produced nonfinite or clipped audio");
+                    energy += (double) v * v;
+                }
+        }
+        require (energy > 1.0e-5, "Factory preset produced silence");
+    }
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int channels : { 1, 2 })
+        {
+            OrganicChemistryAudioProcessor proc;
+            apply (proc, substitute (methane(), Element::Chlorine, 2));
+            proc.setRateAndBufferSizeDetails (sr, 256);
+            proc.prepareToPlay (sr, 256);
+            juce::AudioBuffer<float> buf (channels, 256);
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.9f), 0);
+            for (int blk = 0; blk < 12; ++blk)
+            {
+                if (blk > 0) midi.clear();
+                proc.processBlock (buf, midi);
+                for (int ch = 0; ch < channels; ++ch)
+                    for (int s = 0; s < 256; ++s)
+                        require (std::isfinite (buf.getSample (ch, s)) && std::abs (buf.getSample (ch, s)) <= 1.0f,
+                                 "Multi-rate or mono/stereo render produced invalid audio");
+            }
+        }
+    std::cout << "PASS all " << presets.size() << " factory presets / 44.1-96 kHz / mono-stereo stress test\n";
+}
 }
 
 int main (int argc, char** argv)
@@ -737,6 +821,7 @@ int main (int argc, char** argv)
         interactionTests (snapshots);
         publicationStressTest();
         instrumentTests (argc > 1 && juce::String (argv[1]) == "--audio-preview");
+        allPresetsAndRatesStressTest();
         std::cout << "HALOGEN TESTS PASSED" << std::endl;
         return 0;
     }

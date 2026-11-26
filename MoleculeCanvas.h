@@ -48,6 +48,10 @@ public:
     /** Driven by the editor's single animation clock. */
     void advanceAnimation (float dt);
 
+    /** Feed real-time output audio peak (0..1) to drive subtle breathing & halogen glow. */
+    void setAudioLevel (float peak) noexcept { targetAudioLevel = juce::jlimit (0.0f, 1.0f, peak); }
+    float getAudioPulse() const noexcept { return audioPulse; }
+
     void setCurrentElement (Element e) { cancelDrag(); currentElement = e; repaint(); }
     Element getCurrentElement() const { return currentElement; }
     void cancelDrag();
@@ -94,6 +98,11 @@ private:
 
     // --- Painting ---
 
+    float visualBreathScale() const noexcept { return dragActive ? 1.0f : (1.0f + audioPulse * 0.045f); }
+    juce::Point<float> modelToVisualScreen (juce::Point<float> p) const;
+
+    void paintAudioHalo (juce::Graphics& g) const;
+    void paintHalogenAuras (juce::Graphics& g) const;
     void paintBonds (juce::Graphics& g) const;
     void paintAtoms (juce::Graphics& g) const;
     void paintEmptyHint (juce::Graphics& g) const;
@@ -130,6 +139,11 @@ private:
 
     juce::Point<float> ripplePos;   // screen space
     float rippleAnim = 1.0f;
+
+    // Audio-reactive breathing & halogen visual aura state (60 Hz UI clock)
+    float targetAudioLevel = 0.0f;
+    float audioPulse = 0.0f;
+    float fxAnimTime = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MoleculeCanvas)
 };

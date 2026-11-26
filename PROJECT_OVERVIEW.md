@@ -10,10 +10,10 @@
 ## 1. 项目概述
 
 ### 1.1 项目定位
-- **产品名**：`ChemE-Organic Chemistry`（版本 `1.2.1`）。自 1.1.3 起全系列统一加 `ChemE-` 前缀；宿主显示名与 VST3 包名随之为 `ChemE-Organic Chemistry.vst3`，CMake target 仍为 `OrganicChemistry`，产物目录 `OrganicChemistry_artefacts` 不变。
+- **产品名**：`ChemE-Organic Chemistry`（版本 `1.4.0`）。自 1.1.3 起全系列统一加 `ChemE-` 前缀；宿主显示名与 VST3 包名随之为 `ChemE-Organic Chemistry.vst3`，CMake target 仍为 `OrganicChemistry`，产物目录 `OrganicChemistry_artefacts` 不变。
 - **产品形态**：一款以 **分子结构编辑器作为主交互界面** 的 **Bell 音色合成器**（Synth / 乐器插件）。现有 Bell 钟声底色由母体结构的确定性哈希生成；v1.1.4 起，含卤结构先在图上去除 F/Cl/Br/I 并补回氢，再用母体生成波表、Bell 参数和击打采样。四类卤素只驱动各自的定向效果，不重新随机化母体底色（详见 §14）。
 - **产品分类**：`IS_SYNTH TRUE` + `NEEDS_MIDI_INPUT TRUE`，AU 注册为 `kAudioUnitType_MusicDevice`（乐器）。
-- **发行形态**（[CMakeLists.txt](/I:/Organic%20Chemistry/CMakeLists.txt) 中 `juce_add_plugin`）：
+- **发行形态**（[CMakeLists.txt](CMakeLists.txt) 中 `juce_add_plugin`）：
   - **Windows**：`VST3` + `Standalone`
   - **macOS**：`VST3` + `Standalone` + `AU`
   - **BundleID**：`cn.iisaacbeats.ChemEOrganicChemistry`，PluginCode `CE01`（自 1.1.3 起更换；VST3 UID 由厂商码 + 插件码派生，更换后新旧插件在宿主中视为两个独立插件，旧工程仍加载已安装的旧插件，不受影响）
@@ -21,7 +21,9 @@
 
 ### 1.2 当前阶段与主要功能
 
-**已完成（v1.2.0）**：
+**已完成（v1.4.0）**：
+- **画布音频响应呼吸 + 四卤素专属动效（v1.4.0）**：`PluginProcessor` 以无锁原子 `outputLevel` 发布全通道安全峰值；`MoleculeCanvas` 以独立于 `modelToScreen` 命中测试的视觉呼吸缩放驱动分子随输出音量微微缩放并点亮中心谐波微光（拖拽期间锁定 1.0），同时为 F / Cl / Br / I 渲染各自专属动效（扩散共振环 / 10 段旋转虚线干涉环 / 红棕饱和辉光 / 三轨 120° 合唱重影环），并修复氢原子 `H` 标签的偶发闪烁。
+- **实时输出示波器（v1.2.1）**：右上角波形预览改为实时显示合成器最近 512 样本输出波形（60 Hz 局部重绘）。
 - **卤素扇形轮盘**：底栏新增 `X / Halogens`，按住后以卤素槽为中心向上展开半圆扇形轮盘，从左到右依次 F/I/Br/Cl（各占一块扇形圆环）；滑向选项松手选择，随后在画布连续添加；中心/外部松手、Escape、失焦、窗口隐藏/缩放均可取消，不穿透到画布。
 - **合法 C–X 取代与定向声音**：仅允许中性一价卤素单键连接有可替代氢的碳；可重复/混合取代，F=跟随音高的梳状共振（基频=演奏频率，随数量增强强度与增益）、Cl=跟随音高的环形调制（2:1 谐波，修复跑调）、Br=带响度补偿的饱和失真、I=合唱，保留母体底色。原子/键、质量、结构文字、状态往返均已接通，详见 §14。
 - **标题带（系列统一）**：顶栏下方左侧新增与 Transcription 同格式的两行大标题（小号眉题 `01 / ORGANIC CHEMISTRY` + 27px `Organic Chemistry`），标题带高 80 设计像素，画布与元素栏从其下方（y=126，与 Transcription 画布起点一致）开始（v1.1.3）
@@ -39,9 +41,9 @@
 - 画布左下角显示结构式：无环用**凝聚式**（如 `CH3-CH2-OH`），含环用 **SMILES 环结构式**（如 `C1=CC=CC=C1`）
 - 识别**常见物质**并在左下角显示英文**常用名**（如 Benzene / Water / Carbon dioxide）
 - 窗口右下角拖动**等比缩放**整个界面（50 % ~ 200 %）
-- **顶栏分子预设**：点击分子式展开**自绘**的预设面板（3 列 × 41 种常见有机分子，含分子式），
+- **顶栏分子预设**：点击分子式展开**自绘**的预设面板（3 列 × 42 种常见有机分子，含分子式），
   左右 `<` `>` 循环切换（见 §7.9）
-- **常用名识别 94 种**：预设 41 + 扩展 53，名字表由拓扑在运行时反算规范 SMILES 自动建立（见 §7.10）
+- **常用名识别 99 种**：预设 42 + 扩展 57，名字表由拓扑在运行时反算规范 SMILES 自动建立（见 §7.10）
 - **画布为空时静音**：实际 Bell 路径清零输出并终止音符；v1.1.4 同时清理卤素、合唱、延迟和混响状态，重新添加分子不会复活旧尾音。旧 12 ms 门属于未执行的历史路径，不应视为当前行为。
 - **VSEPR 键角力场**：键长弹簧 + 角弯曲 + 1-2/1-3 排除的非键斥力，烷烃链呈现正确的 112° 锯齿而非直线（见 §7.5）
 - **sp³ 键角按元素取实验值**：C/N/O/S/P 各不相同（C–S–C 只有 99°，画出来明显比碳链尖），
@@ -62,7 +64,7 @@
 - **每日匿名遥测**：`shared/IisaacTelemetry.h`，每日一次 `ui_open` 事件（无音频数据、无 PII），`IISAAC_TELEMETRY_DISABLED=1` 可关闭
 
 **尚未实现（明确推迟）**：
-- 参数自动化（`AudioProcessorValueTreeState`）、Bell 音色预设管理（分子预设已有，音色预设尚无）。
+- 仅 ADSR 4 个参数已接入 `AudioProcessorValueTreeState`；其余 Bell 内部参数的宿主自动化与独立音色预设管理暂未实现（分子预设已有，音色预设尚无）。
 
 ### 1.3 技术栈
 
@@ -75,7 +77,7 @@
 | 渲染 | 纯 `juce::Graphics`（CPU 软件渲染，无 OpenGL） |
 | 动画 | 单一 `juce::Timer` @ 60 Hz，见 §4.1 |
 | MSVC 选项 | `/utf-8`（源码含中文注释） |
-| 依赖库 | 仅 `juce::juce_audio_utils`（Standalone 需要） |
+| 依赖库 | `juce::juce_audio_utils`、`juce::juce_dsp` |
 
 ### 1.4 为什么不依赖 RDKit / Avogadro2
 
@@ -218,7 +220,7 @@ I:\Organic Chemistry\
 └── cmake-build-release-visual-studio/   VS 构建目录
 ```
 
-> 独立安装器脚本（原 `build_installer.bat` / `build_installer_mac.sh` / `organic_chemistry_installer.iss`）已删除。本插件只随系列大安装包分发：打包入口在工作区根目录 `i:/理科系列/build_installer.bat`（Windows Inno Setup）与 `build_installer_mac.sh`（macOS pkg/dmg），产物 `i:/理科系列/dist/iisaacbeats_ScienceSeries_Setup_<ver>_x64.exe`。
+> 独立安装器脚本（原 `build_installer.bat` / `build_installer_mac.sh` / `organic_chemistry_installer.iss`）已删除。本插件只随系列大安装包分发：打包入口在工作区根目录 `i:/ChemEPlugins/build_installer.bat`（Windows Inno Setup）与 `build_installer_mac.sh`（macOS pkg/dmg），产物 `i:/ChemEPlugins/dist/ChemEPlugins_Setup_<ver>_x64.exe`（v1.4.0 起三款组件与合集统一版本号 `1.4.0`）。
 
 ### 2.1 分层架构
 
@@ -320,6 +322,8 @@ void PluginEditor::timerCallback() {
 | 悬停高亮 | `MoleculeCanvas::hoverAnim` | `dt * 0.18` | 原子光环 / 键变蓝加粗 |
 | 点击涟漪 | `MoleculeCanvas::rippleAnim` | `dt * 0.05` | 一次性扩散圆环，约 20 帧 |
 | 视图 auto-fit | `MoleculeCanvas::viewScale` | `dt * 0.07` 缓动 | 向 `viewScaleTarget` 平滑逼近，避免突跳 |
+| 音频响应呼吸 | `MoleculeCanvas::audioPulse` | `dt * 0.32` 攻 / `dt * 0.10` 释 | 跟随实时输出电平让分子结构轻幅呼吸缩放并泛起柔和微光（拖拽时锁定 1.0，不干扰命中测试） |
+| 卤素专属动效 | `MoleculeCanvas::fxAnimTime` | `dt / 60` s | F 扩散共振环 / Cl 旋转虚线干涉环 / Br 饱和径向暖光 / I 三轨合唱重影环，随音频电平增强 |
 | 元素栏选中 | `ElementBar::Slot::selectAnim` | `dt * 0.16` | 圆点放大 + 呼吸光环 |
 | 元素栏呼吸环 | `ElementBar::breathPhase` | `dt * 0.055` | 选中项的光环脉动 |
 
@@ -1242,6 +1246,7 @@ v1.0.0 之前，合成器是一套「21 化学描述符 → 70 合成参数」�
 
 | 版本 | 内容 |
 | --- | --- |
+| **1.4.0** | **画布实时音频呼吸 + 四卤素专属视觉动效 + 全量稳定加固（系列统一 v1.4.0）。** ① `PluginProcessor` 新增无锁原子 `outputLevel` / `getOutputLevel()`，在 `captureOutputWave()` 中实时统计全通道安全峰值并在 `prepareToPlay()` / `clearBellEffects()` 清零；`PluginEditor::timerCallback()` 每帧喂入画布 `canvas.setAudioLevel()`。② `MoleculeCanvas` 新增视觉呼吸缩放 `visualBreathScale()`（独立于 `modelToScreen` 命中测试，拖拽期间锁定 1.0）、分子中心谐波微光 `paintAudioHalo()`、四类卤素专属特效 `paintHalogenAuras()`（F 3 圈扩散共振环 / Cl 10 段旋转虚线干涉环 / Br 红棕饱和径向辉光 / I 三轨 120° 合唱重影环），并修复氢原子 `H` 标签受呼吸半径波动引起的偶发闪烁。③ 全量审计加固：`BellVoice` 相位回绕改用 `std::floor` 并防止包络 tau 除零、`processBellBlock` 合唱/延迟线读取钳制与输出非有限值兜底、`loadNoiseSamples` 兼容当前可执行文件与系列目录。④ `BellTests.cpp` 新增实时输出电平响度抬升/空分子静音归零测试及全部 42 预设 + 44.1–96 kHz 单双声道压力测试。 |
 | **1.2.1** | **右上角波形预览改为实时输出示波器。** 之前的静态分子 wavetable 预览已废弃：`getPreviewWave()` 改为读取 `outputWave` 环形缓冲（最近 512 样本），`processBellBlock` 经 `captureOutputWave()` 每块写入输出，编辑器 60 Hz `timerCallback()` 每帧对波形预览区域局部 `repaint()` 让波形跟随合成器输出实时滚动；顺带删除遗留的静态预览死代码。详见 §9.7。版本号 1.2.0 → 1.2.1。 |
 | **1.2.0** | **卤素效果重调 + 扇形轮盘。** ① 声音设计：F 梳状共振改为跟随音高（延迟 = 1/基频，随数量同时增强强度与增益）；Cl 环形调制调制频率改为 2×音高（2:1 谐波，边带落在基频与 3 次谐波），修复原固定 173 Hz 导致的跑调；Br 饱和追加随数量的响度补偿；I 由弥散回声换成三声部合唱。② 去除顶栏卤素计数展示。③ 轮盘由圆形四象限改为以卤素槽为中心向上展开的半圆扇形圆环（内 46 / 外 112 设计像素），从左到右 F/I/Br/Cl；中心固定到卤素槽位置（原为鼠标按下点）；扇形盘不透明、非扇形区域半透明遮罩调低（0.4）；修复 hover 块与相邻块共享半径边被后绘浅色边框覆盖导致的一条边不点亮（两遍绘制）。④ 新增 8 个含卤素预设（Fluorobenzene / Chlorobenzene / Bromobenzene / Iodobenzene / Chloroform / Carbon tetrachloride / Methylene chloride / Tetrafluoroethylene）与 8 个含卤素常用名识别（Fluoromethane / Chloromethane / Bromomethane / Iodomethane / Ethyl chloride / Vinyl chloride / Iodoform / Dichlorodifluoromethane），预设 33→41、命名 78→94。详见 §14。 |
 | **1.1.4** | 新增 X/Halogens 四选项轮盘、合法 C–X 取代、母体底色加 F/Cl/Br/I 四种定向效果与数量叠加；同步分子显示、状态恢复与英文提示。修复新路径涉及的锚点/补氢索引、结构式分支、波表发布和采样读取一致性，以及清空后的声部/尾音复活。Bell 回归正式接入构建，含化学、音频、交互和多缩放原生预览；详见 §14。插件身份不变，系列包保持 1.2.0。 |
@@ -1435,7 +1440,7 @@ cutoffHz = filterCutoff × 2^(keytrackCents/12) × 2^(env2ToFilter·env2·4/12)
 - `build.ps1` 固定启用 Bell 测试；旧 `AudioTests.cpp` 面向已弃用的 wavetable 标定链，本轮不作为 Bell 的验收目标。测试通过环境变量禁用更新检查和遥测，不改变正常插件默认行为。
 - 测试程序支持 `--snapshots`，输出 `Preview/Halogen-wheel-410.png`、`Halogen-wheel-820.png`、`Halogen-wheel-1640.png` 和 `Halogen-molecule.png`；已检查原生排版。
 - `--audio-preview` 输出 `Preview/Halogen-audio-comparison.wav`（48 kHz / 24-bit / stereo）。每段 2 秒，顺序为母体、F×1、F×3、Cl×1、Cl×3、Br×1、Br×3、I×1、I×3、四类各一个。
-- 尚未验证实际 DAW 安装/宿主交互、最终听感、macOS/AU；不把离线测试和截图等同于这些验收。系列安装包维持用户指定的 **1.2.0**，本轮 Organic 独立版本 **1.1.4 → 1.2.0**。
+- 尚未验证实际 DAW 安装/宿主交互、最终听感、macOS/AU；不把离线测试和截图等同于这些验收。历史节点说明：v1.2.0 阶段系列安装包曾独立标为 1.2.0；自 **v1.4.0** 起三款插件与系列安装包统一版本号为 **1.4.0**（`i:/ChemEPlugins/dist/ChemEPlugins_Setup_1.4.0_x64.exe`），`OrganicChemistryBellTests` 与原生 `--snapshots` 已在 v1.4.0 重新全量通过。
 
 ---
 

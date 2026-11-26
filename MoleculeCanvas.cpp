@@ -44,6 +44,11 @@ juce::Point<float> MoleculeCanvas::modelToScreen (juce::Point<float> p) const
     return canvasCentre() + (p - modelCentre) * drawScale();
 }
 
+juce::Point<float> MoleculeCanvas::modelToVisualScreen (juce::Point<float> p) const
+{
+    return canvasCentre() + (p - modelCentre) * (drawScale() * visualBreathScale());
+}
+
 juce::Point<float> MoleculeCanvas::screenToModel (juce::Point<float> p) const
 {
     const float s = drawScale();
@@ -110,6 +115,8 @@ void MoleculeCanvas::paint (juce::Graphics& g)
         return;
     }
 
+    paintAudioHalo (g);
+    paintHalogenAuras (g);
     paintBonds (g);
     paintAtoms (g);
     paintStructuralFormula (g);
@@ -129,10 +136,122 @@ void MoleculeCanvas::paint (juce::Graphics& g)
     // 右上角波形预览窗口已移至 PluginEditor（标题带右上角），不再在画布内绘制。
 }
 
+void MoleculeCanvas::paintAudioHalo (juce::Graphics& g) const
+{
+    if (audioPulse <= 0.01f)
+        return;
+
+    // 淡雅谐波微光：若有卤素取代基，向该卤素色轻微偏移；否则使用 CPK 氮蓝。
+    juce::Colour haloColour (0xFF4A7BC4);
+    for (const auto& atom : molecule.atoms())
+    {
+        if (isHalogen (atom.element))
+        {
+            haloColour = juce::Colour (elementInfo (atom.element).colour);
+            break;
+        }
+    }
+
+    const auto centre = canvasCentre();
+    const float radius = (135.0f + audioPulse * 48.0f) * drawScale();
+    const float alpha = juce::jlimit (0.0f, 0.14f, audioPulse * 0.13f);
+
+    juce::ColourGradient grad (haloColour.withAlpha (alpha), centre.x, centre.y,
+                               haloColour.withAlpha (0.0f), centre.x + radius, centre.y, true);
+    g.setGradientFill (grad);
+    g.fillEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (centre));
+}
+
+void MoleculeCanvas::paintHalogenAuras (juce::Graphics& g) const
+{
+    const auto& atoms = molecule.atoms();
+    const float s = drawScale() * visualBreathScale();
+    const float pulse = audioPulse;
+
+    for (size_t i = 0; i < atoms.size(); ++i)
+    {
+        const auto& a = atoms[i];
+        if (! isHalogen (a.element) || a.spawnAnim < 0.02f)
+            continue;
+
+        const auto colour = juce::Colour (elementInfo (a.element).colour);
+        const auto centre = modelToVisualScreen (a.pos);
+        const float alphaScale = a.spawnAnim;
+        const float phaseOffset = static_cast<float> (i) * 0.31f;
+
+        if (a.element == Element::Fluorine)
+        {
+            // F 氟（Comb 梳状共振）：3 圈等相位差向外扩散的同心翠绿细环
+            const float basePhase = std::fmod (fxAnimTime * 1.15f + phaseOffset, 1.0f);
+            for (int k = 0; k < 3; ++k)
+            {
+                const float u = std::fmod (basePhase + static_cast<float> (k) / 3.0f, 1.0f);
+                const float r = (17.0f + u * (28.0f + pulse * 14.0f)) * s;
+                const float ringAlpha = (1.0f - u) * (0.28f + pulse * 0.48f) * alphaScale;
+                g.setColour (colour.withAlpha (ringAlpha));
+                g.drawEllipse (juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (centre),
+                               (1.1f + pulse * 0.45f) * uiScale);
+            }
+        }
+        else if (a.element == Element::Chlorine)
+        {
+            // Cl 氯（2x Ring Mod 环形调制）：绕氯原子持续旋转的精致虚线干涉环
+            const float r = (22.5f + pulse * 9.5f) * s;
+            const float rot = fxAnimTime * (1.85f + pulse * 1.15f) + phaseOffset * 6.283185f;
+            const float ringAlpha = (0.32f + pulse * 0.48f) * alphaScale;
+            constexpr int segments = 10;
+            const float segStep = juce::MathConstants<float>::twoPi / static_cast<float> (segments);
+            const float arcLen = segStep * 0.56f;
+
+            g.setColour (colour.withAlpha (ringAlpha));
+            for (int seg = 0; seg < segments; ++seg)
+            {
+                const float a0 = rot + static_cast<float> (seg) * segStep;
+                juce::Path arc;
+                arc.addCentredArc (centre.x, centre.y, r, r, 0.0f, a0, a0 + arcLen, true);
+                g.strokePath (arc, juce::PathStrokeType ((1.25f + pulse * 0.45f) * uiScale,
+                                                         juce::PathStrokeType::curved,
+                                                         juce::PathStrokeType::rounded));
+            }
+            // 内层反向微弱谐波细环
+            const float rInner = (19.0f + pulse * 4.5f) * s;
+            g.setColour (colour.withAlpha ((0.14f + pulse * 0.22f) * alphaScale));
+            g.drawEllipse (juce::Rectangle<float> (rInner * 2.0f, rInner * 2.0f).withCentre (centre),
+                           0.85f * uiScale);
+        }
+        else if (a.element == Element::Bromine)
+        {
+            // Br 溴（ADAA Saturation 饱和失真）：温润的红棕模拟饱和径向辉光
+            const float outerR = (38.0f + pulse * 20.0f) * s;
+            const float coreAlpha = (0.24f + pulse * 0.32f) * alphaScale;
+            juce::ColourGradient grad (colour.withAlpha (coreAlpha), centre.x, centre.y,
+                                       colour.withAlpha (0.0f), centre.x + outerR, centre.y, true);
+            g.setGradientFill (grad);
+            g.fillEllipse (juce::Rectangle<float> (outerR * 2.0f, outerR * 2.0f).withCentre (centre));
+        }
+        else if (a.element == Element::Iodine)
+        {
+            // I 碘（3-Voice Chorus 三声部合唱）：3 个相差 120° 缓慢公转漂移的紫罗兰重影环
+            const float orbit = (6.8f + pulse * 7.2f) * s;
+            const float ringR = (20.0f + pulse * 2.2f) * s;
+            const float ringAlpha = (0.28f + pulse * 0.36f) * alphaScale;
+            const float baseAngle = fxAnimTime * 1.55f + phaseOffset * 6.283185f;
+            g.setColour (colour.withAlpha (ringAlpha));
+            for (int v = 0; v < 3; ++v)
+            {
+                const float ang = baseAngle + static_cast<float> (v) * (juce::MathConstants<float>::twoPi / 3.0f);
+                const juce::Point<float> offset { std::cos (ang) * orbit, std::sin (ang) * orbit };
+                g.drawEllipse (juce::Rectangle<float> (ringR * 2.0f, ringR * 2.0f).withCentre (centre + offset),
+                               (1.2f + pulse * 0.35f) * uiScale);
+            }
+        }
+    }
+}
+
 void MoleculeCanvas::paintBonds (juce::Graphics& g) const
 {
     const auto& atoms = molecule.atoms();
-    const float s = drawScale();
+    const float s = drawScale() * visualBreathScale();
 
     for (size_t bi = 0; bi < molecule.bonds().size(); ++bi)
     {
@@ -146,8 +265,8 @@ void MoleculeCanvas::paintBonds (juce::Graphics& g) const
         if (anim < 0.02f)
             continue;
 
-        const auto pa = modelToScreen (A.pos);
-        const auto pb = modelToScreen (B.pos);
+        const auto pa = modelToVisualScreen (A.pos);
+        const auto pb = modelToVisualScreen (B.pos);
 
         auto dir = pb - pa;
         const float len = dir.getDistanceFromOrigin();
@@ -159,8 +278,10 @@ void MoleculeCanvas::paintBonds (juce::Graphics& g) const
         const juce::Point<float> normal { -dir.y, dir.x };
 
         // Trim the line back to each atom's edge.
-        const float rA = elementInfo (A.element).radius * s * (0.55f + 0.45f * A.spawnAnim);
-        const float rB = elementInfo (B.element).radius * s * (0.55f + 0.45f * B.spawnAnim);
+        const float breathA = 1.0f + audioPulse * (A.isHydrogen ? 0.035f : 0.065f);
+        const float breathB = 1.0f + audioPulse * (B.isHydrogen ? 0.035f : 0.065f);
+        const float rA = elementInfo (A.element).radius * s * (0.55f + 0.45f * A.spawnAnim) * breathA;
+        const float rB = elementInfo (B.element).radius * s * (0.55f + 0.45f * B.spawnAnim) * breathB;
 
         const auto p1 = pa + dir * (rA - 1.0f * uiScale);
         const auto p2 = pb - dir * (rB - 1.0f * uiScale);
@@ -219,7 +340,7 @@ void MoleculeCanvas::paintBonds (juce::Graphics& g) const
 void MoleculeCanvas::paintAtoms (juce::Graphics& g) const
 {
     const auto& atoms = molecule.atoms();
-    const float s = drawScale();
+    const float s = drawScale() * visualBreathScale();
 
     // Hydrogens first so heavy atoms sit on top.
     for (int pass = 0; pass < 2; ++pass)
@@ -242,9 +363,11 @@ void MoleculeCanvas::paintAtoms (juce::Graphics& g) const
 
             const bool isHovered = ((int) i == hoveredAtom);
             const float hoverBoost = isHovered ? hoverAnim : 0.0f;
+            const float audioBreath = 1.0f + audioPulse * (a.isHydrogen ? 0.035f : 0.065f);
 
-            const float r = info.radius * s * scale * (1.0f + hoverBoost * 0.10f);
-            const auto centre = modelToScreen (a.pos);
+            const float baseR = info.radius * drawScale() * scale;
+            const float r = info.radius * s * scale * (1.0f + hoverBoost * 0.10f) * audioBreath;
+            const auto centre = modelToVisualScreen (a.pos);
             const auto rect = juce::Rectangle<float> (r * 2.0f, r * 2.0f).withCentre (centre);
 
             if (hoverBoost > 0.01f)
@@ -260,8 +383,9 @@ void MoleculeCanvas::paintAtoms (juce::Graphics& g) const
             g.setColour (colour.withAlpha ((a.isHydrogen ? 0.35f : 0.65f) * alpha));
             g.drawEllipse (rect, 1.0f * uiScale);
 
-            // Only label atoms that are large enough to read.
-            if (r > 6.0f)
+            // Only label atoms that are large enough to read (check baseR independent of audio breathing
+            // so hydrogen 'H' labels never flicker across the threshold during playback).
+            if (baseR > 6.0f)
             {
                 const float fontSize = a.isHydrogen ? r * 1.05f : r * 1.0f;
                 g.setColour (juce::Colours::white.withAlpha ((a.isHydrogen ? 0.85f : 0.95f) * alpha));
@@ -719,6 +843,18 @@ void MoleculeCanvas::restoreMolecule (const juce::ValueTree& tree, bool notify)
 void MoleculeCanvas::advanceAnimation (float dt)
 {
     bool needsRepaint = true;
+
+    fxAnimTime += dt / 60.0f;
+    if (fxAnimTime > 10000.0f)
+        fxAnimTime -= 10000.0f;
+
+    const float desiredPulse = molecule.atoms().empty()
+        ? 0.0f
+        : juce::jlimit (0.0f, 1.0f, targetAudioLevel * 1.65f);
+    const float slew = (desiredPulse > audioPulse) ? 0.36f : 0.11f;
+    audioPulse += (desiredPulse - audioPulse) * juce::jlimit (0.0f, 1.0f, dt * slew);
+    if (audioPulse < 0.0005f && desiredPulse == 0.0f)
+        audioPulse = 0.0f;
 
     if (! molecule.atoms().empty())
     {

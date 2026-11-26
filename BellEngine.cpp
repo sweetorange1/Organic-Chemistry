@@ -300,7 +300,7 @@ float BellVoice::renderOscillator (int index, double sampleRate, double pitchRat
 
         double phase = oscPhases[(size_t) index][(size_t) v];
         phase += cyclesPerSample * ratio;
-        if (phase >= 1.0) phase -= 1.0;
+        if (phase >= 1.0 || phase < 0.0) phase -= std::floor (phase);
         oscPhases[(size_t) index][(size_t) v] = phase;
 
         // squeeze 相位失真。
@@ -344,10 +344,10 @@ void BellVoice::renderNextBlock (juce::AudioBuffer<float>& outputBuffer,
         return;
 
     const float attackStep  = (float) (1.0 / (sr * juce::jmax (0.001f, patch.ampAttack)));
-    const float decayTau    = (float) (patch.ampDecay * sr / 5.0);
-    const float releaseTau  = (float) (patch.ampRelease * sr / 5.0);
-    const float env2DecayTau  = (float) (patch.env2Decay * sr / 5.0);
-    const float env2ReleaseTau= (float) (patch.env2Release * sr / 5.0);
+    const float decayTau    = juce::jmax (1.0f, (float) (patch.ampDecay * sr / 5.0));
+    const float releaseTau  = juce::jmax (1.0f, (float) (patch.ampRelease * sr / 5.0));
+    const float env2DecayTau  = juce::jmax (1.0f, (float) (patch.env2Decay * sr / 5.0));
+    const float env2ReleaseTau= juce::jmax (1.0f, (float) (patch.env2Release * sr / 5.0));
     const double sampleStep = sampleRate > 0.0 ? sampleRate / sr : 1.0;
 
     // DETUNE 宏：慢速三角波音高漂移（Vital lfo_1 0.2Hz → voice_tune）。

@@ -305,6 +305,9 @@ public:
     /** 宿主或 CC 改变了 ADSR 时置位；编辑器定时器消费一次后返回 true。 */
     bool consumeAdsrDirty() noexcept { return adsrDirty.exchange (false); }
 
+    /** 实时输出电平（0..1 峰值包络，供画布分子呼吸与卤素发光特效使用）。 */
+    float getOutputLevel() const noexcept { return outputLevel.load (std::memory_order_relaxed); }
+
     /** APVTS 参数变化回调（宿主自动化或 UI 经 APVTS 写入时触发）。 */
     void parameterChanged (const juce::String& parameterID, float newValue) override;
 
@@ -382,10 +385,11 @@ private:
     organic::MultibandCompressor bellCompressor;
     organic::DownsampleDistortion bellDownsample[2];
 
-    // 实时输出波形（示波器）：音频线程写入环形缓冲，UI 线程读取。
+    // 实时输出波形（示波器）与输出电平（画布呼吸/卤素光效）：音频线程写、UI 线程读。
     static constexpr int kPreviewWaveSize = 512;
     std::array<float, kPreviewWaveSize> outputWave {};
     std::atomic<int> outputWaveWritePos { 0 };
+    std::atomic<float> outputLevel { 0.0f };
 
     WaveTableBuffer previewTable {};   // UI 线程：预览和下一次标定的输入
     juce::SpinLock pendingTimbreLock;

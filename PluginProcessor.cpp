@@ -769,8 +769,13 @@ void OrganicChemistryAudioProcessor::loadNoiseSamples()
     juce::AudioFormatManager formatManager;
     formatManager.registerBasicFormats();
 
-    // 先试开发环境绝对路径，再试相对插件目录。
-    juce::File dir ("I:/Organic Chemistry/noise");
+    // 依次探测当前插件包/可执行文件旁、系列工程目录、历史开发环境路径与当前工作目录的 noise 目录。
+    juce::File dir = juce::File::getSpecialLocation (juce::File::currentExecutableFile)
+                         .getParentDirectory().getChildFile ("noise");
+    if (! dir.isDirectory())
+        dir = juce::File ("I:/ChemEPlugins/Organic Chemistry/noise");
+    if (! dir.isDirectory())
+        dir = juce::File ("I:/Organic Chemistry/noise");
     if (! dir.isDirectory())
         dir = juce::File::getCurrentWorkingDirectory().getChildFile ("noise");
     if (! dir.isDirectory())
@@ -952,6 +957,7 @@ void OrganicChemistryAudioProcessor::prepareToPlay (double sampleRate, int sampl
     bellCompressor.reset();
     bellDownsample[0].reset();
     bellDownsample[1].reset();
+    outputLevel.store (0.0f, std::memory_order_relaxed);
 }
 
 void OrganicChemistryAudioProcessor::clearBellEffects()
@@ -968,6 +974,7 @@ void OrganicChemistryAudioProcessor::clearBellEffects()
     bellCompressor.reset();
     bellDownsample[0].reset();
     bellDownsample[1].reset();
+    outputLevel.store (0.0f, std::memory_order_relaxed);
 }
 
 void OrganicChemistryAudioProcessor::releaseResources()
@@ -1227,9 +1234,10 @@ void OrganicChemistryAudioProcessor::processBellBlock (juce::AudioBuffer<float>&
                         // 每个声部的 LFO 相位偏移 90°。
                         const float lfo = static_cast<float> (std::sin (chorusLfoPhase
                                               + v * juce::MathConstants<double>::halfPi));
-                        const float delaySamples = (baseDelays[v] + 0.002f * lfo) * sr;
+                        const float maxChorusDelay = juce::jmax (2.0f, sr * 0.048f);
+                        const float delaySamples = juce::jlimit (1.0f, maxChorusDelay, (baseDelays[v] + 0.002f * lfo) * sr);
                         const float wet = line.popSample (0, delaySamples, true);
-                        line.pushSample (0, in + wet * feedback);
+                        line.pushSample (0, std::isfinite (in + wet * feedback) ? (in + wet * feedback) : 0.0f);
                         wetSum += wet;
                     }
                     const float wet = wetSum * 0.25f;   // 4 声部平均
@@ -1245,7 +1253,8 @@ void OrganicChemistryAudioProcessor::processBellBlock (juce::AudioBuffer<float>&
         if (mix > 0.0001f)
             for (int s = 0; s < numSamples; ++s)
             {
-                const float delaySamples = patch.delayTime * sr;
+                const float maxDelay = juce::jmax (2.0f, sr * 1.48f);
+                const float delaySamples = juce::jlimit (1.0f, maxDelay, patch.delayTime * sr);
                 const float inL = buffer.getSample (0, s);
                 const float inR = numChannels > 1 ? buffer.getSample (1, s) : inL;
 
@@ -1253,8 +1262,10 @@ void OrganicChemistryAudioProcessor::processBellBlock (juce::AudioBuffer<float>&
                 const float delayedR = delayLineR.popSample (0, delaySamples, true);
 
                 // Ping-Pong：对侧声道反馈，回声左右交替（Vital delay_style 2）。
-                delayLineL.pushSample (0, inL + delayedR * patch.delayFeedback);
-                delayLineR.pushSample (0, inR + delayedL * patch.delayFeedback);
+                const float fbL = inL + delayedR * patch.delayFeedback;
+                const float fbR = inR + delayedL * patch.delayFeedback;
+                delayLineL.pushSample (0, std::isfinite (fbL) ? fbL : 0.0f);
+                delayLineR.pushSample (0, std::isfinite (fbR) ? fbR : 0.0f);
 
                 buffer.setSample (0, s, inL + delayedL * mix);
                 if (numChannels > 1)
@@ -1291,11 +1302,12 @@ void OrganicChemistryAudioProcessor::processBellBlock (juce::AudioBuffer<float>&
                 }
     }
 
-    // 6) 主电平 + 软削波。
+    // 6) 主电平 + 软削波（附带非有限值兜底净化）。
     for (int s = 0; s < numSamples; ++s)
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            const float x = buffer.getSample (ch, s) * 0.9f;
+            const float raw = buffer.getSample (ch, s);
+            const float x = std::isfinite (raw) ? raw * 0.9f : 0.0f;
             buffer.setSample (ch, s, calibrationInstance ? x : std::tanh (x));
         }
 
@@ -1308,13 +1320,24 @@ void OrganicChemistryAudioProcessor::captureOutputWave (const juce::AudioBuffer<
     if (numSamples <= 0 || buffer.getNumChannels() <= 0)
         return;
 
+    const int numChannels = buffer.getNumChannels();
     int pos = outputWaveWritePos.load (std::memory_order_relaxed);
+    float peak = 0.0f;
     for (int s = 0; s < numSamples; ++s)
     {
-        outputWave[(size_t) pos] = buffer.getSample (0, s);   // 左声道
+        const float sampleL = buffer.getSample (0, s);
+        outputWave[(size_t) pos] = sampleL;   // 左声道
         pos = (pos + 1) % kPreviewWaveSize;
+
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            const float v = std::abs (buffer.getSample (ch, s));
+            if (std::isfinite (v) && v > peak)
+                peak = v;
+        }
     }
     outputWaveWritePos.store (pos, std::memory_order_release);
+    outputLevel.store (juce::jlimit (0.0f, 1.0f, peak), std::memory_order_relaxed);
 }
 
 void OrganicChemistryAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,

@@ -254,6 +254,7 @@ void OrganicChemistryAudioProcessorEditor::timerCallback()
             processor.getBellParam ((int) organic::BellParamId::AmpRelease));
     }
 
+    canvas.setAudioLevel (processor.getOutputLevel());
     canvas.advanceAnimation (dt);
     halogenWheel.advanceAnimation();
     // 展开/收起动画进行中时，每帧重排布局让高度平滑过渡。

@@ -132,6 +132,14 @@ cmake --build cmake-build-release --config Release
 |------|------|
 | JUCE 8 | GPL-3.0 / 商业双授权 GPL-3.0 / commercial dual |
 
+## 赞助支持 / Support
+
+全系插件永久免费开源，无付费墙、无功能阉割。如果它帮到了你的音乐制作，欢迎自愿支持开发：
+All plugins are 100% free and open source. If this tool helped your music, voluntary support is always appreciated:
+
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20on%20Ko--fi-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/iisaacbeats)
+[![Website](https://img.shields.io/badge/Donate-WeChat%20%2F%20Alipay%20%2F%20TRC20-111111?style=flat-square)](https://iisaacbeats.cn/about.html)
+
 ---
 
 <p align="center">
